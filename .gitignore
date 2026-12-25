@@ -1,0 +1,13 @@
+out/
+bin/
+obj/
+.vs/
+*.pfx
+*.key
+*.pem
+*.dll
+*.exe
+*.zip
+*.log
+*.json
+.env*
