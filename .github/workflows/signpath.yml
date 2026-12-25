@@ -1,0 +1,86 @@
+name: Sensor signing
+on:
+  pull_request:
+    paths: ['.github/workflows/signpath.yml']
+  workflow_dispatch:
+  push:
+    tags: ['v*.*.*']
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  build:
+    runs-on: windows-2022
+    timeout-minutes: 10
+    outputs:
+      artifact: ${{ steps.input.outputs.artifact-id }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - run: .\build.cmd
+        shell: cmd
+      - run: .\test.ps1
+        shell: powershell
+      - name: Check release origin and unsigned input
+        shell: pwsh
+        run: |
+          $file = 'out/NyxSensors.exe'
+          if ((Get-AuthenticodeSignature $file).Status -ne 'NotSigned') { throw 'Expected unsigned input' }
+          if ($env:GITHUB_REF_TYPE -eq 'tag') {
+            git merge-base --is-ancestor HEAD origin/main
+            if ($LASTEXITCODE -ne 0) { throw 'Commit outside main' }
+            if ($env:GITHUB_REF_NAME -cne ('v' + (Get-Item $file).VersionInfo.ProductVersion)) { throw 'Tag/version mismatch' }
+          }
+          Get-FileHash $file
+      - id: input
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: unsigned-${{ github.run_attempt }}
+          path: out/NyxSensors.exe
+          if-no-files-found: error
+  sign:
+    needs: build
+    if: github.repository == 'majkyhanzl-coder/NYX-Sensor-Engine' && github.event_name == 'push' && github.ref_type == 'tag' && vars.SIGNPATH_ENABLED == 'true'
+    runs-on: windows-2022
+    environment: signpath
+    timeout-minutes: 75
+    steps:
+      - name: Check configuration
+        env:
+          ORG: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          PROJECT: ${{ vars.SIGNPATH_PROJECT_SLUG }}
+          POLICY: ${{ vars.SIGNPATH_SIGNING_POLICY_SLUG }}
+          TOKEN: ${{ secrets.SIGNPATH_API_TOKEN }}
+        run: |
+          if (!$env:ORG -or !$env:PROJECT -or !$env:POLICY -or !$env:TOKEN) { throw 'Incomplete SignPath settings' }
+      - uses: SignPath/github-action-submit-signing-request@f6fab66967157cd0cb21458b70a4dcf0d0c273eb
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: ${{ vars.SIGNPATH_PROJECT_SLUG }}
+          signing-policy-slug: ${{ vars.SIGNPATH_SIGNING_POLICY_SLUG }}
+          artifact-configuration-slug: ${{ vars.SIGNPATH_ARTIFACT_CONFIGURATION_SLUG }}
+          github-artifact-id: ${{ needs.build.outputs.artifact }}
+          wait-for-completion: true
+          wait-for-completion-timeout-in-seconds: 3600
+          output-artifact-directory: signed
+      - name: Verify timestamped Authenticode signature and hash
+        run: |
+          $file = 'signed/NyxSensors.exe'
+          $sig = Get-AuthenticodeSignature $file
+          if ($sig.Status -ne 'Valid' -or !$sig.TimeStamperCertificate) { throw 'Missing or invalid timestamped signature' }
+          $sig.SignerCertificate.Subject
+          $info = (Get-Item $file).VersionInfo
+          if ($info.ProductName -ne 'NYX Sensor Engine' -or ('v' + $info.ProductVersion) -cne $env:GITHUB_REF_NAME) { throw 'Unexpected product or version' }
+          (Get-FileHash $file -Algorithm SHA256).Hash.ToLowerInvariant() + '  NyxSensors.exe' | Set-Content signed/SHA256SUMS.txt -Encoding ascii
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: verified-signed-${{ github.run_attempt }}
+          path: |
+            signed/NyxSensors.exe
+            signed/SHA256SUMS.txt
+          if-no-files-found: error
