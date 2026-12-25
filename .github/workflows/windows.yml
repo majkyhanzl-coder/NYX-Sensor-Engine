@@ -33,3 +33,40 @@ jobs:
           path: out/NyxSensors.exe
           if-no-files-found: error
           compression-level: 0
+  draft:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && github.repository == 'majkyhanzl-coder/NYX-Sensor-Engine' && github.event.before == '5b53fa33e85dcd802b2601e7f477261cc1ff2df7'
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      - name: Prepare unsigned 0.1.0 draft only
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          gh run download "$GITHUB_RUN_ID" --name NYX-Sensor-Engine-unsigned
+          test -s NyxSensors.exe
+          sha256sum NyxSensors.exe > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+          cat > notes.md <<'END'
+          **Unsigned preview for Windows x64. No SignPath endorsement or signature.**
+          Read hardware temperatures, clocks, power, voltages, fan speeds and load as local JSON.
+          Standalone reader only. No private client, driver or third-party DLL is bundled.
+
+          1. Download NyxSensors.exe and verify its SHA-256 against SHA256SUMS.txt.
+          2. Follow the [runtime setup](https://github.com/majkyhanzl-coder/NYX-Sensor-Engine/blob/v0.1.0/README.md#run-independently) for LibreHardwareMonitor 0.9.6.
+          3. Run `NyxSensors.exe --json` as a standard user. Stop if Windows blocks it.
+          Some sensors may be unavailable. Storage reads can wake disks.
+          CI tests metadata and CLI behavior only. Real hardware testing is pending.
+          Remove the standalone folder to uninstall. Protect saved snapshots.
+
+          [Source under MPL-2.0](https://github.com/majkyhanzl-coder/NYX-Sensor-Engine/tree/v0.1.0) · [Code signing policy](https://github.com/majkyhanzl-coder/NYX-Sensor-Engine/blob/v0.1.0/README.md#code-signing-policy) · [Privacy](https://github.com/majkyhanzl-coder/NYX-Sensor-Engine/blob/v0.1.0/README.md#privacy-and-licensing)
+          END
+          echo >> notes.md
+          echo "Build commit: $GITHUB_SHA" >> notes.md
+          gh release create v0.1.0 NyxSensors.exe SHA256SUMS.txt --draft --prerelease --target "$GITHUB_SHA" --title "NYX Sensor Engine 0.1.0 — unsigned preview" --notes-file notes.md
+          gh release view v0.1.0 --json isDraft,assets --jq 'select(.isDraft) | .assets[].name' | sort | diff - <(printf 'NyxSensors.exe\nSHA256SUMS.txt\n')
