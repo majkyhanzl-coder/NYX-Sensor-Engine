@@ -36,7 +36,11 @@ a shared memory error. See [protocol](PROTOCOL.md).
 Unsigned. No approval or endorsement from SignPath Foundation is claimed.
 Only the executable built from this repository is proposed for signing.
 External DLLs, drivers and the separate proprietary Windows client are excluded.
-The repository owner is the initial committer, reviewer and release approver.
+Initial author, committer, reviewer and signing approver: [@majkyhanzl-coder](https://github.com/majkyhanzl-coder).
+There is no independent second reviewer at present. See the [release checklist](RELEASING.md).
+One intended consumer is a separately distributed proprietary PC service
+application. Its sources, installers and updates are outside this project
+and outside any signing request. The reader works independently via JSON.
 Review outside contributions including workflow changes before merging.
 Require explicit human approval for each release. Publish the release commit,
 SHA-256 and a link to this policy with each release.

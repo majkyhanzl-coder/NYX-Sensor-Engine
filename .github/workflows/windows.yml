@@ -14,8 +14,22 @@ jobs:
         shell: cmd
       - run: .\test.ps1
         shell: powershell
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+      - name: Check signing candidate and record SHA-256
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $items = @(Get-ChildItem -LiteralPath out -Force)
+          if ($items.Count -ne 1 -or $items[0].Name -cne 'NyxSensors.exe' -or $items[0].PSIsContainer) { throw 'Unexpected output' }
+          $info = $items[0].VersionInfo
+          if ($info.FileVersion -ne '0.1.0.0' -or $info.ProductName -cne 'NYX Sensor Engine' -or $info.ProductVersion -ne '0.1.0') { throw 'Metadata mismatch' }
+          $hash = (Get-FileHash -LiteralPath out/NyxSensors.exe -Algorithm SHA256).Hash
+          "Unsigned NyxSensors.exe SHA-256 = $hash" >> $env:GITHUB_STEP_SUMMARY
+          "Source commit = $env:GITHUB_SHA" >> $env:GITHUB_STEP_SUMMARY
+          Write-Host "Unsigned SHA256=$hash"
+      - id: upload-unsigned-artifact
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: NYX-Sensor-Engine-unsigned
           path: out/NyxSensors.exe
           if-no-files-found: error
+          compression-level: 0
